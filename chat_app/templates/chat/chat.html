@@ -1,0 +1,222 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="d-flex justify-content-center align-items-center" style="min-height: 90vh;">
+    <div class="chat-card shadow-lg p-3">
+        <h3 class="text-center mb-3">{{ r.username }}</h3>
+        <div id="chatBox" class="chat-messages p-3">
+            {% for message in messages %}
+                {% if message.sender == request.user %}
+                <div class="message sender-message">
+                    <p>{{ message.content }}</p>
+                    <small class="timestamp">{{ message.timestamp|date:"H:i" }}</small>
+                </div>
+                {% else %}
+                <div class="message receiver-message">
+                    <p>{{ message.content }}</p>
+                    <small class="timestamp">{{ message.timestamp|date:"H:i" }}</small>
+                </div>
+                {% endif %}
+            {% endfor %}
+        </div>
+
+        <form id="messageForm" method="post" class="chat-form mt-3">
+            {% csrf_token %}
+            <input type="text" name="msg" id="messageInput" placeholder="Type a message..." autocomplete="off" required>
+            <button type="submit"><i class="bi bi-send-fill"></i> Send</button>
+        </form>
+    </div>
+</div>
+
+<style>
+.text-center{
+    display: inline-block;   
+    padding: 8px 12px;       
+    background-color: #e0f0ff;  
+    color: #002366;         
+    border-radius: 8px;     
+    font-weight: bold; 
+}
+.chat-card {
+    width: 450px;
+    border-radius: 15px;
+    background: #ffffff;
+    display: flex;
+    flex-direction: column;
+    max-height: 80vh;
+}
+
+.chat-messages {
+    flex: 1;
+    overflow-y: auto;
+    background: #f1f3f5;
+    border-radius: 10px;
+    padding: 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    scrollbar-width: thin;
+    scrollbar-color: #0d6efd #e0e0e0;
+}
+
+.chat-messages::-webkit-scrollbar {
+    width: 6px;
+}
+
+.chat-messages::-webkit-scrollbar-thumb {
+    background-color: #0d6efd;
+    border-radius: 10px;
+}
+
+.message {
+    max-width: 70%;
+    padding: 10px 15px;
+    border-radius: 20px;
+    font-size: 14px;
+    word-wrap: break-word;
+    position: relative;
+    display: inline-block;
+}
+
+.sender-message {
+    background: linear-gradient(135deg, #0d6efd, #0056b3);
+    color: white;
+    align-self: flex-end;
+    text-align: right;
+    border-bottom-right-radius: 5px;
+}
+
+.receiver-message {
+    background: #e9ecef;
+    color: #212529;
+    align-self: flex-start;
+    text-align: left;
+    border-bottom-left-radius: 5px;
+}
+
+.timestamp {
+    display: block;
+    font-size: 10px;
+    color: #202225ff;
+    margin-top: 4px;
+}
+
+.chat-form {
+    display: flex;
+    gap: 10px;
+    margin-top: auto;
+}
+
+.chat-form input[type="text"] {
+    flex: 1;
+    border-radius: 25px;
+    padding: 10px 15px;
+    border: 1px solid #ccc;
+    outline: none;
+    transition: 0.3s;
+}
+
+.chat-form input[type="text"]:focus {
+    border-color: #0d6efd;
+    box-shadow: 0 0 5px rgba(13, 110, 253, 0.5);
+}
+
+.chat-form button {
+    border-radius: 25px;
+    padding: 10px 20px;
+    background-color: #0d6efd;
+    color: white;
+    border: none;
+    cursor: pointer;
+    transition: 0.3s;
+}
+
+.chat-form button:hover {
+    background-color: #084298;
+}
+</style>
+
+<script>
+let isUserScrolling = false;
+let isFirstLoad = true;
+
+const chatBox = document.getElementById('chatBox');
+
+chatBox.addEventListener('scroll', () => {
+    isUserScrolling = chatBox.scrollTop + chatBox.clientHeight < chatBox.scrollHeight - 50;
+});
+
+function fetchMessages() {
+    fetch('/chat/{{ r.username }}/get_messages/')
+        .then(response => response.json())
+        .then(data => {
+            const currentMessages = chatBox.querySelectorAll('.message').length;
+
+            // Only update if new messages length differs
+            if (data.messages.length !== currentMessages) {
+                chatBox.innerHTML = ''; // Clear current messages
+
+                data.messages.forEach(msg => {
+                    const messageElement = document.createElement('div');
+                    messageElement.classList.add('message');
+
+                    if (msg.sender === '{{ request.user.username }}') {
+                        messageElement.classList.add('sender-message');
+                    } else {
+                        messageElement.classList.add('receiver-message');
+                    }
+
+                    messageElement.innerHTML = `
+                        <p>${msg.content}</p>
+                        <small class="timestamp">${msg.timestamp}</small>
+                    `;
+
+                    chatBox.appendChild(messageElement);
+                });
+
+                if (!isUserScrolling || isFirstLoad) {
+                    chatBox.scrollTop = chatBox.scrollHeight;
+                    isFirstLoad = false;
+                }
+            }
+        })
+        .catch(err => console.error('Error fetching messages:', err));
+}
+
+window.onload = function() {
+    fetchMessages();
+    chatBox.scrollTop = chatBox.scrollHeight;
+};
+
+setInterval(fetchMessages, 1000);
+
+document.getElementById('messageForm').onsubmit = function(event) {
+    event.preventDefault();
+    const msgInput = document.getElementById('messageInput');
+    const msg = msgInput.value.trim();
+
+    if (msg !== '') {
+        fetch('/chat/{{ r.username }}/', {
+            method: 'POST',
+            headers: {
+                'X-CSRFToken': '{{ csrf_token }}',
+                'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: `msg=${encodeURIComponent(msg)}`
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                msgInput.value = '';
+                fetchMessages();
+                chatBox.scrollTop = chatBox.scrollHeight;
+            }
+        })
+        .catch(error => {
+            console.error('Error sending message:', error);
+        });
+    }
+};
+</script>
+
+{% endblock %}
